@@ -594,7 +594,49 @@ export default function OwnerRegistrationScreen() {
     }
     setStep(step + 1);
   };
-  const submit = () => setScreen("welcome");
+  
+  // when the user presses submit, POST the current form to the backend
+  // first obtain a CSRF token from the server, then send it in the header
+  // NOTE: if you're testing on a mobile emulator, use 10.0.2.2 instead of 127.0.0.1
+  const SERVER_URL = "http://192.168.1.18:8000"; // override via env/config if needed
+
+  const submit = async () => {
+    try {
+      // get CSRF token (only needed if your Django view uses SessionAuthentication)
+      const tokenResp = await fetch(`${SERVER_URL}/api/csrf-token/`);
+      if (!tokenResp.ok) {
+        throw new Error(`failed to fetch CSRF token: ${tokenResp.status}`);
+      }
+      const tokenJson = await tokenResp.json();
+      const csrfToken = tokenJson.csrfToken;
+
+      const url = `${SERVER_URL}/api/echo/`;
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": csrfToken,
+        },
+        body: JSON.stringify(form),
+      });
+
+      if (!resp.ok) {
+        // server returned an error status, try to parse body for details
+        const errText = await resp.text();
+        throw new Error(`server responded ${resp.status}: ${errText}`);
+      }
+
+      const data = await resp.json();
+      console.log("API response", data);
+      setScreen("welcome");
+    } catch (err) {
+      console.error("submit error", err);
+      const message =
+        err.message || "Unable to reach server (check URL and network)";
+      Alert.alert("Submission failed", message);
+    }
+  };
+  
   const logout = () => {
     setForm(initialForm);
     setStep(1);
