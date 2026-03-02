@@ -58,6 +58,10 @@ MIDDLEWARE = [
 
 ]
 
+CSRF_TRUSTED_ORIGINS = [
+    "http://192.168.1.18:19006",  # Expo
+    "http://localhost:19006",
+]
 ROOT_URLCONF = 'backend.urls'
 
 TEMPLATES = [
@@ -138,3 +142,14 @@ STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 CORS_ALLOWED_ALL_ORIGINS = True
+ENGINE = 'django.db.backends.postgresql'
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.BasicAuthentication",
+        # remove SessionAuthentication (this causes CSRF)
+    ],
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.AllowAny",
+    ],
+}

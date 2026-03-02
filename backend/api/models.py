@@ -170,6 +170,14 @@ from django.db import models
 
 
 # ===============================
+# DEFAULT FACILITY LISTS
+# ===============================
+def default_facilities():
+    """Return default facilities list. Wrapped in callable to avoid mutable default."""
+    return ["wifi", "mess", "laundry", "security", "parking"]
+
+
+# ===============================
 # STEP 1 — OWNER TABLE
 # ===============================
 class OwnerRegistration(models.Model):
@@ -200,6 +208,9 @@ class Property(models.Model):
     stay_type = models.CharField(max_length=20, choices=STAY_TYPE_CHOICES)
     location = models.CharField(max_length=300)
 
+    # optional total number of floors for the property
+    floors = models.IntegerField(blank=True, null=True)
+
     bank_name = models.CharField(max_length=200)
     ifsc = models.CharField(max_length=20)
     account_no = models.CharField(max_length=25)
@@ -216,7 +227,7 @@ class Property(models.Model):
 HOSTEL_TYPE_CHOICES = [
     ('boys', 'Boys'),
     ('girls', 'Girls'),
-    ('coed', 'Co-ed'),
+    ('coliving', 'Co-Living'),
 ]
 
 
@@ -226,11 +237,16 @@ class HostelDetails(models.Model):
     hostel_name = models.CharField(max_length=255)
     hostel_type = models.CharField(max_length=20, choices=HOSTEL_TYPE_CHOICES)
 
-    wifi = models.BooleanField(default=False)
-    parking = models.BooleanField(default=False)
+    # remove wifi/parking/facilities per request and add room-level fields
     lift = models.BooleanField(default=False)
 
-    facilities = models.TextField(default='[]', blank=True)
+    # number of rooms in the hostel (optional)
+    rooms = models.IntegerField(blank=True, null=True)
+    # total beds (optional) - useful when hostel manages beds centrally
+    beds = models.IntegerField(blank=True, null=True)
+    # sharing: number of people sharing per room (optional)
+    sharing = models.IntegerField(blank=True, null=True)
+
 
     def __str__(self):
         return self.hostel_name
@@ -253,9 +269,14 @@ class ApartmentDetails(models.Model):
     bhk = models.CharField(max_length=10)
     tenant_type = models.CharField(max_length=20, choices=TENANT_TYPE_CHOICES)
 
-    bedrooms = models.IntegerField()
-    bathrooms = models.IntegerField()
-    rent = models.DecimalField(max_digits=10, decimal_places=2)
+    # bathrooms field removed per user request
+    # rent field removed per user request
+    # store as real JSON array so new items can be appended easily
+    facilities = models.JSONField(default=default_facilities, blank=True)
+    
+    # Apartment-specific fields
+    flat_number = models.IntegerField(blank=True, null=True)  # Which flat number
+    flat_count = models.IntegerField(blank=True, null=True)   # Total flats in the property
 
     def __str__(self):
         return self.apartment_name
@@ -264,10 +285,18 @@ class ApartmentDetails(models.Model):
 # ===============================
 # COMMERCIAL TABLE
 # ===============================
+# `usage` was originally intended to describe the type of commercial space
+# (retail/office/warehouse) but clients are also sending values like "Lease"
+# or "Rent" to indicate the transaction type.  Keep the original choices for
+# backwards compatibility and add the new ones.  The serializer will
+# lowercase/normalize incoming values so the model always stores a lowercase
+# string.
 USAGE_CHOICES = [
     ('retail', 'Retail'),
     ('office', 'Office'),
     ('warehouse', 'Warehouse'),
+    ('lease', 'Lease'),    # new option added for frontend
+    ('rent', 'Rent'),      # new option added for frontend
 ]
 
 
@@ -276,7 +305,14 @@ class CommercialDetails(models.Model):
 
     property_name = models.CharField(max_length=255)
     usage = models.CharField(max_length=50, choices=USAGE_CHOICES)
-    area = models.DecimalField(max_digits=10, decimal_places=2)
+    # area is not required for lease/rent transaction-type entries; make it
+    # nullable so `CommercialDetails` creation doesn't crash when it's missing.
+    area = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+    # store as real JSON array so new items can be appended easily
+    facilities = models.JSONField(default=default_facilities, blank=True)
+    # Commercial-specific: floor-level area breakdown (JSON: [{floor_no: 1, area: 500}, ...])
+    floors_data = models.JSONField(default=list, blank=True)
+    
 
     def __str__(self):
         return self.property_name
@@ -299,16 +335,3 @@ class PropertyMedia(models.Model):
     def __str__(self):
         return f"Media - {self.property.id}"
 
-
-# ===============================
-# FLOORS + ROOMS + BEDS TABLE
-# ===============================
-class FloorRoomBed(models.Model):
-    property = models.ForeignKey(Property, on_delete=models.CASCADE)
-
-    floor_no = models.IntegerField()
-    room_no = models.IntegerField()
-    beds = models.IntegerField()
-
-    def __str__(self):
-        return f"Floor {self.floor_no} - Room {self.room_no}"# from django.db import models

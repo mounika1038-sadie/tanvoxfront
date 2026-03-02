@@ -77,12 +77,11 @@ export default function OwnerRegistrationScreen() {
     hostelType: "",
     hostelName: "",
     location: "",
-    wifi: "",
-    parking: "",
-    lift: "",
+    wifi: false,
+    parking: false,
+    lift: false,
     apartmentName: "",
     bhk: "",
-    rent: "",
     tenantType: "",
     commercialName: "",
     usage: "",
@@ -90,11 +89,11 @@ export default function OwnerRegistrationScreen() {
     ifsc: "",
     accountNo: "",
     flatArea: "",
-    bedrooms: "",
-    bathrooms: "",
     cost: "",
     carParking: "",
-    negotiable: "",
+    negotiable: false,
+    // facilities selected/custom by the user
+    facilities: [],
     documents: { property: null, identityProof: null, homePics: [] },
     floorsData: [{ rooms: [] }],
   };
@@ -109,7 +108,17 @@ export default function OwnerRegistrationScreen() {
 
   useEffect(() => {
     setSelectedFacilities([]);
+    setCustomFacilities([]);
   }, [form.stayType]);
+
+  // whenever the facility collections change, mirror them into the form object
+  useEffect(() => {
+    setForm((prev) => ({
+      ...prev,
+      facilities: Array.from(new Set([...selectedFacilities, ...customFacilities])),
+    }));
+  }, [selectedFacilities, customFacilities]);
+
 
   useEffect(() => {
     (async () => {
@@ -413,9 +422,9 @@ export default function OwnerRegistrationScreen() {
     }
 
     // Validate bank details (common for all)
-    // if (validateBankName(form.bankName)) isValid = false;
-    // if (validateIFSC(form.ifsc)) isValid = false;
-    // if (validateAccountNo(form.accountNo)) isValid = false;
+    if (validateBankName(form.bankName)) isValid = false;
+    if (validateIFSC(form.ifsc)) isValid = false;
+    if (validateAccountNo(form.accountNo)) isValid = false;
 
     // Validate documents
     if (validateDocuments()) isValid = false;
@@ -561,14 +570,14 @@ export default function OwnerRegistrationScreen() {
         if (usageError) newErrors.usage = usageError;
       }
 
-      // Validate bank details
+      // Validate bank details (common step)
       if (form.stayType) {
-        // const bankNameError = validateBankName(form.bankName);
-        // const ifscError = validateIFSC(form.ifsc);
-        // const accountNoError = validateAccountNo(form.accountNo);
-        // if (bankNameError) newErrors.bankName = bankNameError;
-        // if (ifscError) newErrors.ifsc = ifscError;
-        // if (accountNoError) newErrors.accountNo = accountNoError;
+        const bankNameError = validateBankName(form.bankName);
+        const ifscError = validateIFSC(form.ifsc);
+        const accountNoError = validateAccountNo(form.accountNo);
+        if (bankNameError) newErrors.bankName = bankNameError;
+        if (ifscError) newErrors.ifsc = ifscError;
+        if (accountNoError) newErrors.accountNo = accountNoError;
 
         // Validate documents
         if (!form.documents.property)
@@ -598,44 +607,200 @@ export default function OwnerRegistrationScreen() {
   // when the user presses submit, POST the current form to the backend
   // first obtain a CSRF token from the server, then send it in the header
   // NOTE: if you're testing on a mobile emulator, use 10.0.2.2 instead of 127.0.0.1
-  const SERVER_URL = "http://192.168.1.18:8000"; // override via env/config if needed
+const SERVER_URL = "http://192.168.1.9:8000";
 
-  const submit = async () => {
+const submit = async () => {
+  try {
+    // STEP 1 — get CSRF token
+    const tokenResp = await fetch(`${SERVER_URL}/api/csrf-token/`, {
+      method: "GET",
+      credentials: "include",   // ⭐ VERY IMPORTANT
+    });
+
+    let csrfToken = null;
     try {
-      // get CSRF token (only needed if your Django view uses SessionAuthentication)
-      const tokenResp = await fetch(`${SERVER_URL}/api/csrf-token/`);
-      if (!tokenResp.ok) {
-        throw new Error(`failed to fetch CSRF token: ${tokenResp.status}`);
+      const ct = (tokenResp.headers && tokenResp.headers.get
+        ? tokenResp.headers.get("content-type")
+        : "") || "";
+      if (ct.includes("application/json")) {
+        const tokenJson = await tokenResp.json();
+        csrfToken = tokenJson.csrfToken;
+      } else {
+        const text = await tokenResp.text();
+        console.warn("Expected JSON from /api/csrf/, got:", text);
+        throw new Error("Non-JSON CSRF response");
       }
-      const tokenJson = await tokenResp.json();
-      const csrfToken = tokenJson.csrfToken;
+    } catch (e) {
+      console.log("Error obtaining CSRF token:", e);
+      throw e;
+    }
 
-      const url = `${SERVER_URL}/api/echo/`;
-      const resp = await fetch(url, {
+    // build payload with the names expected by DRF serializer
+    const payload = {
+      owner_name: form.name,
+      owner_email: form.email,
+      owner_phone: form.phone,
+      owner_password: form.password,
+
+      stay_type: form.stayType,
+      location: form.location,
+      bank_name: form.bankName,
+      ifsc: form.ifsc,
+      account_no: form.accountNo,
+
+      // booleans need to be actual boolean values
+      wifi: !!form.wifi,
+      parking: !!form.parking,
+      lift: !!form.lift,
+    };
+
+    // add type-specific fields
+    if (form.stayType === 'hostel') {
+      payload.hostel_name = form.hostelName;
+      payload.hostel_type = form.hostelType;
+      payload.facilities = form.facilities || [];
+    } else if (form.stayType === 'apartment') {
+      payload.apartment_name = form.apartmentName;
+      payload.bhk = form.bhk;
+      payload.tenant_type = form.tenantType;
+      if (form.flat_count != null) payload.flat_count = form.flat_count;
+      if (form.flat_number != null) payload.flat_number = form.flat_number;
+    } else if (form.stayType === 'commercial') {
+      payload.property_name = form.commercialName;
+      if (form.usage) payload.usage = form.usage;
+      payload.area = form.flatArea ? parseFloat(form.flatArea) : null;
+    }
+
+    // floors and rooms structure is already similar
+    if (Array.isArray(form.floorsData)) {
+      if (form.stayType === 'commercial') {
+        // backend expects floors_data for commercial details
+        payload.floors_data = form.floorsData;
+      } else {
+        payload.floors = form.floorsData;
+      }
+    }
+
+    // determine if we need to send multipart/form-data by checking for any
+    // file attachment (identity proof, property document, or home pictures).
+    // previously we only looked at homePics which meant documents were never
+    // sent if the user had only provided the other two files.
+    const hasFiles = !!(
+      form.documents &&
+      (
+        form.documents.identityProof ||
+        form.documents.property ||
+        (Array.isArray(form.documents.homePics) && form.documents.homePics.length > 0)
+      )
+    );
+
+    let resp;
+    if (hasFiles) {
+      const formData = new FormData();
+
+      // append scalar and structured fields; stringify objects/arrays
+      for (const k of Object.keys(payload)) {
+        const v = payload[k];
+        if (v === null || v === undefined) continue;
+        if (typeof v === "object") {
+          formData.append(k, JSON.stringify(v));
+        } else {
+          formData.append(k, String(v));
+        }
+      }
+
+      // append identity + property documents if present
+      if (form.documents.identityProof) {
+        const asset = form.documents.identityProof;
+        const uri = asset.uri || asset.fileUri || asset.uri;
+        const name = asset.name || 'identity_proof';
+        const type = asset.type || 'application/octet-stream';
+        formData.append('identity_proof', {
+          uri,
+          name,
+          type,
+        });
+      }
+
+      if (form.documents.property) {
+        const asset = form.documents.property;
+        const uri = asset.uri || asset.fileUri || asset.uri;
+        const name = asset.name || 'property_document';
+        const type = asset.type || 'application/octet-stream';
+        // use a key that the backend normalizer will map
+        formData.append('property_document', {
+          uri,
+          name,
+          type,
+        });
+      }
+
+      // append images — backend should use request.FILES.getlist('images')
+      for (let i = 0; i < (form.documents.homePics || []).length; i++) {
+        const asset = form.documents.homePics[i];
+        const uri = asset.uri || asset.fileUri || asset.uri;
+        const name = asset.name || `image_${i}.jpg`;
+        const type = asset.type || (name.endsWith('.png') ? 'image/png' : 'image/jpeg');
+
+        formData.append('images', {
+          uri,
+          name,
+          type,
+        });
+      }
+
+      resp = await fetch(`${SERVER_URL}/api/echo/`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'X-CSRFToken': csrfToken,
+        },
+        body: formData,
+      });
+    } else {
+      // no files: send JSON
+      resp = await fetch(`${SERVER_URL}/api/echo/`, {
         method: "POST",
+        credentials: "include", // ⭐ VERY IMPORTANT
         headers: {
           "Content-Type": "application/json",
           "X-CSRFToken": csrfToken,
         },
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       });
-
-      if (!resp.ok) {
-        // server returned an error status, try to parse body for details
-        const errText = await resp.text();
-        throw new Error(`server responded ${resp.status}: ${errText}`);
-      }
-
-      const data = await resp.json();
-      console.log("API response", data);
-      setScreen("welcome");
-    } catch (err) {
-      console.error("submit error", err);
-      const message =
-        err.message || "Unable to reach server (check URL and network)";
-      Alert.alert("Submission failed", message);
     }
-  };
+
+    let data = null;
+    try {
+      const ct = (resp.headers && resp.headers.get
+        ? resp.headers.get("content-type")
+        : "") || "";
+      if (ct.includes("application/json")) {
+        data = await resp.json();
+      } else {
+        const text = await resp.text();
+        console.warn("Expected JSON from /api/echo/, got:", text);
+        data = { error: "Non-JSON response", text };
+      }
+      console.log(data);
+      // show success message and reset UI when backend confirms save
+      if (data && data.property_id) {
+        Alert.alert(
+          "Saved",
+          `${data.message || 'Saved successfully'} (id ${data.property_id})`
+        );
+        setForm(initialForm);
+        setStep(1);
+        setScreen("welcome");
+      }
+    } catch (e) {
+      console.log("Failed to parse response JSON:", e);
+    }
+
+  } catch (err) {
+    console.log(err);
+  }
+};
   
   const logout = () => {
     setForm(initialForm);
@@ -1514,6 +1679,7 @@ export default function OwnerRegistrationScreen() {
                           <Text style={styles.errorText}>{errors.bhk}</Text>
                         ) : null}
 
+
                         <Text style={styles.label}>Tenant Type</Text>
                         <Picker
                           selectedValue={form.tenantType}
@@ -1855,7 +2021,7 @@ export default function OwnerRegistrationScreen() {
                           ]}
                         >
                           <Picker.Item label="Select" value="" />
-                          <Picker.Item label="Lease" value="Lease" />
+                          <Picker.Item label="Lease" value="lease" />
                           <Picker.Item label="Rent" value="rent" />
                         </Picker>
                         {errors.usage ? (
@@ -2186,7 +2352,7 @@ export default function OwnerRegistrationScreen() {
                 )}
 
                 {/* ---------- STEP 3 ---------- */}
-                {step === 3 && <Step3 form={form} />}
+                {step === 3 && <Step3 form={form} setForm={setForm} />}
 
                 {/* ACTION BAR BELOW LAST FIELD */}
                 <View style={styles.actionBar}>
@@ -2234,11 +2400,16 @@ export default function OwnerRegistrationScreen() {
 
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 
-function Step3({ form }) {
+function Step3({ form, setForm }) {
   const stayType = form?.stayType || "";
   const [floorInput, setFloorInput] = useState("");
   const [roomInput, setRoomInput] = useState("");
   const [floors, setFloors] = useState([]);
+
+  // keep parent form in sync whenever our local floor structure changes
+  useEffect(() => {
+    setForm((prev) => ({ ...prev, floorsData: floors }));
+  }, [floors, setForm]);
   const [buildingOpen, setBuildingOpen] = useState(false);
   const [selectedFloor, setSelectedFloor] = useState(null);
   const [selectedRoom, setSelectedRoom] = useState(null);
@@ -2420,9 +2591,9 @@ function Step3({ form }) {
   const currentFloorBeds = selectedFloor !== null ? floors[selectedFloor]?.rooms.reduce((sum, r) => sum + r.beds, 0) : 0;
 
   return stayType === "apartment" ? (
-    <ApartmentLayout />
+    <ApartmentLayout setForm={setForm} />
   ) : stayType === "commercial" ? (
-    <CommercialLayout />
+    <CommercialLayout setForm={setForm} />
   ) : (
     <View style={step3Styles.container}>
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
@@ -2675,7 +2846,7 @@ function Step3({ form }) {
   );
 }
 
-function ApartmentLayout() {
+function ApartmentLayout({ setForm }) {
   const [floorInput, setFloorInput] = useState("");
   const [flatInput, setFlatInput] = useState("");
   const [bhkInput, setBhkInput] = useState("");
@@ -2855,6 +3026,24 @@ function ApartmentLayout() {
   };
 
   const totalFlatsCount = floors.reduce((acc, f) => acc + f.flats.length, 0);
+
+  // sync to parent form whenever local floors change
+  useEffect(() => {
+    const flatCount = totalFlatsCount;
+    setForm((prev) => ({
+      ...prev,
+      floorsData: floors,
+      flat_count: flatCount,
+    }));
+  }, [floors, totalFlatsCount, setForm]);
+
+  // when user picks a specific flat, store that number too
+  useEffect(() => {
+    if (selectedFloor !== null && selectedFlat !== null && floors[selectedFloor]) {
+      const num = floors[selectedFloor].floorNo * 100 + floors[selectedFloor].flats[selectedFlat].flatNo;
+      setForm((prev) => ({ ...prev, flat_number: num }));
+    }
+  }, [selectedFloor, selectedFlat, floors, setForm]);
 
   return (
     <View style={step3Styles.container}>
@@ -3104,7 +3293,7 @@ function ApartmentLayout() {
   );
 }
 
-function CommercialLayout() {
+function CommercialLayout({ setForm }) {
   const [floorInput, setFloorInput] = useState("");
   const [floors, setFloors] = useState([]);
   const [buildingOpen, setBuildingOpen] = useState(false);
@@ -3152,6 +3341,18 @@ function CommercialLayout() {
   };
 
   const configuredCount = floors.filter((f) => typeof f.area === "number").length;
+
+  // sync to parent form any time floors or floor areas change
+  useEffect(() => {
+    // update floorsData and also compute total area for payload
+    const totalArea = floors.reduce((acc, f) => acc + (typeof f.area === "number" ? f.area : 0), 0);
+    setForm((prev) => ({
+      ...prev,
+      floorsData: floors,
+      // store overall area in flatArea so payload builder can pick it up
+      flatArea: totalArea > 0 ? String(totalArea) : prev.flatArea,
+    }));
+  }, [floors, setForm]);
 
   const handleLongPress = (index) => {
     setSelectionMode(true);

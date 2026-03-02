@@ -1,4 +1,7 @@
 from django.contrib import admin
+
+# Register your models here.
+from django.contrib import admin
 from .models import *
 
 
@@ -8,7 +11,9 @@ admin.site.register(HostelDetails)
 admin.site.register(ApartmentDetails)
 admin.site.register(CommercialDetails)
 admin.site.register(PropertyMedia)
-admin.site.register(FloorRoomBed)# from django.contrib import admin
+# admin.site.register(FloorRoomBed)#
+# from django.contrib import admin
+
 # from .models import (
 #     OwnerRegistration,
 #     Registration,
