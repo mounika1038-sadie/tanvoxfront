@@ -1,53 +1,139 @@
 from django.contrib import admin
-
-# Register your models here.
-from django.contrib import admin
-from .models import *
-
-
-admin.site.register(OwnerRegistration)
-admin.site.register(Property)
-admin.site.register(HostelDetails)
-admin.site.register(ApartmentDetails)
-admin.site.register(CommercialDetails)
-admin.site.register(PropertyMedia)
-# admin.site.register(FloorRoomBed)#
-# from django.contrib import admin
-
-# from .models import (
-#     OwnerRegistration,
-#     Registration,
-#     HomePic,
-#     Floor,
-#     Room,
-#     Flat,
-#     CommercialSpace
-# )
-
-# # ===============================
-# # Owner Registration
-# # ===============================
-# class OwnerRegistrationAdmin(admin.ModelAdmin):
-#     list_display = ('id', 'name', 'email', 'phone', 'created_at')
-#     search_fields = ('name', 'email', 'phone')
-#     readonly_fields = ('created_at',)
-
-# admin.site.register(OwnerRegistration, OwnerRegistrationAdmin)
+from django.utils.html import format_html
+from .models import (
+    OwnerRegistration,
+    Property,
+    HostelDetails,
+    ApartmentDetails,
+    CommercialDetails,
+)
 
 
-# # ===============================
-# # Registration (Property)
-# # ===============================
-# class RegistrationAdmin(admin.ModelAdmin):
-#     list_display = ('id', 'owner', 'stay_type', 'location', 'wifi', 'parking', 'created_at')
-#     list_filter = ('stay_type', 'wifi', 'parking')
-#     search_fields = ('location', 'owner__name')
-#     readonly_fields = ('created_at', 'updated_at')
+# ===============================
+# OWNER REGISTRATION ADMIN
+# ===============================
+class OwnerRegistrationAdmin(admin.ModelAdmin):
+    list_display = ('id', 'name', 'email', 'phone', 'identity_proof', 'created_at')
+    search_fields = ('name', 'email', 'phone')
+    readonly_fields = ('id', 'created_at')
+    ordering = ('-created_at',)
 
-# admin.site.register(Registration, RegistrationAdmin)
+    fieldsets = (
+        ('Personal Information', {
+            'fields': ('id', 'name', 'email', 'phone', 'password', 'identity_proof')
+        }),
+        ('Timestamps', {
+            'fields': ('created_at',),
+            'classes': ('collapse',)
+        }),
+    )
 
 
-# # ===============================
+# ===============================
+# PROPERTY MEDIA INLINE
+# ===============================
+# PropertyMedia removed — images are now stored on detail models.
+
+
+# ===============================
+# HOSTEL DETAILS INLINE
+# ===============================
+class HostelDetailsInline(admin.StackedInline):
+    model = HostelDetails
+    extra = 0
+    fields = ('hostel_name', 'hostel_type', 'rooms', 'beds', 'sharing', 'facilities')
+
+
+# ===============================
+# APARTMENT DETAILS INLINE
+# ===============================
+class ApartmentDetailsInline(admin.StackedInline):
+    model = ApartmentDetails
+    extra = 0
+    fields = ('apartment_name', 'bhk', 'tenant_type', 'facilities', 'flat_number', 'flat_count')
+
+
+# ===============================
+# COMMERCIAL DETAILS INLINE
+# ===============================
+class CommercialDetailsInline(admin.StackedInline):
+    model = CommercialDetails
+    extra = 0
+    fields = ('property_name', 'usage', 'area', 'facilities', 'floors_data')
+
+
+# ===============================
+# PROPERTY ADMIN
+# ===============================
+class PropertyAdmin(admin.ModelAdmin):
+    list_display = ('id', 'owner', 'stay_type', 'location', 'floors', 'created_at')
+    list_filter = ('stay_type', 'created_at')
+    search_fields = ('location', 'owner__name', 'owner__email')
+    readonly_fields = ('id', 'created_at')
+    ordering = ('-created_at',)
+    
+    fieldsets = (
+        ('Owner & Property Type', {
+            'fields': ('id', 'owner', 'stay_type')
+        }),
+        ('Location & Bank Details', {
+            'fields': ('location', 'floors', 'bank_name', 'ifsc', 'account_no')
+        }),
+        ('Timestamps', {
+            'fields': ('created_at',),
+            'classes': ('collapse',)
+        }),
+    )
+    
+    inlines = [
+        HostelDetailsInline,
+        ApartmentDetailsInline,
+        CommercialDetailsInline,
+    ]
+
+
+# ===============================
+# HOSTEL DETAILS ADMIN
+# ===============================
+class HostelDetailsAdmin(admin.ModelAdmin):
+    list_display = ('hostel_name', 'hostel_type', 'property', 'rooms', 'beds')
+    list_filter = ('hostel_type',)
+    search_fields = ('hostel_name', 'property__owner__name')
+    readonly_fields = ('property',)
+
+
+# ===============================
+# APARTMENT DETAILS ADMIN
+# ===============================
+class ApartmentDetailsAdmin(admin.ModelAdmin):
+    list_display = ('apartment_name', 'bhk', 'tenant_type', 'property', 'flat_count')
+    list_filter = ('tenant_type', 'bhk')
+    search_fields = ('apartment_name', 'property__owner__name')
+    readonly_fields = ('property',)
+
+
+# ===============================
+# COMMERCIAL DETAILS ADMIN
+# ===============================
+class CommercialDetailsAdmin(admin.ModelAdmin):
+    list_display = ('property_name', 'usage', 'area', 'property')
+    list_filter = ('usage',)
+    search_fields = ('property_name', 'property__owner__name')
+    readonly_fields = ('property',)
+
+
+# PropertyMedia admin removed.
+
+
+# ===============================
+# REGISTER ALL ADMINS
+# ===============================
+admin.site.register(OwnerRegistration, OwnerRegistrationAdmin)
+admin.site.register(Property, PropertyAdmin)
+admin.site.register(HostelDetails, HostelDetailsAdmin)
+admin.site.register(ApartmentDetails, ApartmentDetailsAdmin)
+admin.site.register(CommercialDetails, CommercialDetailsAdmin)
+
 # # Home Pictures
 # # ===============================
 # class HomePicAdmin(admin.ModelAdmin):

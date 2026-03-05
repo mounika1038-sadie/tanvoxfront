@@ -4,7 +4,6 @@ from rest_framework import status
 
 from .serializers import CompleteRegistrationSerializer
 from django.core.files.uploadedfile import SimpleUploadedFile
-from .models import PropertyMedia
 
 
 class SerializerValidationTests(TestCase):
@@ -147,8 +146,8 @@ class EchoIntegrationTests(TestCase):
 
     def test_upload_documents_and_files(self):
         """Ensure identity and property document fields are accepted via multipart form.
-
-        The view should create corresponding PropertyMedia records for each file.
+        Identity proof should be stored on the owner record; property document
+        still lives on the commercial details.
         """
         payload = self._commercial_payload("lease")
         identity = SimpleUploadedFile("id.txt", b"dummy identity content")
@@ -157,6 +156,15 @@ class EchoIntegrationTests(TestCase):
         data = {**payload, "identity_proof": identity, "property_document": prop_doc}
         resp = self.client.post("/api/echo/", data, format="multipart")
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        # response should include owner object with identity proof
+        data = resp.json()
+        owner = data.get('owner')
+        self.assertIsNotNone(owner)
+        self.assertIsNotNone(owner.get('identity_proof'))
+        # property document remains on the commercial details
+        comm = data.get('commercial_details')
+        self.assertIsNotNone(comm)
+        self.assertIsNotNone(comm.get('property_document'))
 
     def test_commercial_floors_data_sent(self):
         """floors_data should be accepted by the echo endpoint and not rejected."""
@@ -211,31 +219,44 @@ class EchoIntegrationTests(TestCase):
         payload["facilities"] = ["gym"]
         resp = self.client.post("/api/echo/", payload, format="json")
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
-        # returned object should contain all defaults plus gym
+        # returned object should contain exactly what was submitted (gym only)
         data = resp.json()
         # the commercial details are nested under `commercial_details`
         comm = data.get("commercial_details")
         self.assertIsNotNone(comm)
         stored = comm.get("facilities")
-        self.assertIn("gym", stored)
-        for default in ["wifi", "mess", "laundry", "security", "parking"]:
-            self.assertIn(default, stored)
+        self.assertEqual(stored, ["gym"])
 
     def test_boolean_facility_flags_become_list(self):
-        """Flags like wifi/parking should become strings in facilities."""
+        """Flags like wifi should be converted into facilities list when True."""
         payload = self._commercial_payload("retail")
         # send boolean flags instead of list
         payload["wifi"] = True
         payload["parking"] = False
-        payload["lift"] = True
         resp = self.client.post("/api/echo/", payload, format="json")
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
         comm = resp.json().get("commercial_details")
         self.assertIsNotNone(comm)
         facs = comm.get("facilities")
         self.assertIn("wifi", facs)
-        self.assertIn("lift", facs)
-        # parking is part of the default facility list so it should still be present
-        self.assertIn("parking", facs)
-        # ensure it isn't duplicated (only one occurrence)
-        self.assertEqual(facs.count("parking"), 1)
+        # parking was False so it should not be automatically added
+        self.assertNotIn("parking", facs)
+
+    def test_json_body_with_multipart_header(self):
+        """If client sends JSON body but lies about Content-Type, fallback still works."""
+        payload = self._commercial_payload("retail")
+        # manually encode JSON and post using APIClient with wrong header
+        import json as _json
+        body = _json.dumps(payload)
+        resp = self.client.post(
+            "/api/echo/", body,
+            content_type="multipart/form-data",
+            HTTP_X_CSRFTOKEN="fake"
+        )
+        # view should parse JSON and not crash
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        data = resp.json()
+        # usage lives under commercial_details in serializer output
+        comm = data.get('commercial_details')
+        self.assertIsNotNone(comm, "commercial_details missing in response")
+        self.assertEqual(comm.get('usage'), 'retail')

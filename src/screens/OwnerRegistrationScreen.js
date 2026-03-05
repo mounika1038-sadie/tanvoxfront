@@ -1,30 +1,30 @@
+import { FontAwesome, Ionicons, MaterialIcons } from "@expo/vector-icons";
 import { Picker } from "@react-native-picker/picker";
 import * as DocumentPicker from "expo-document-picker";
-import React, { useState, useEffect, useRef } from "react";
 import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { FontAwesome, MaterialIcons, Ionicons } from "@expo/vector-icons";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  Alert,
+  Animated,
+  Dimensions,
+  Easing,
+  Image,
   Keyboard,
   KeyboardAvoidingView,
-  Animated,
-  Easing,
+  Linking,
+  Modal,
   Platform,
   ScrollView,
-  Modal,
-  Dimensions,
   StyleSheet,
+  Text,
   TextInput,
+  TouchableOpacity,
   TouchableWithoutFeedback,
   UIManager,
   View,
-  Text,
-  TouchableOpacity,
-  Linking,
-  Image,
-  Alert,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 let MapView, Marker, PROVIDER_GOOGLE;
 try {
@@ -66,6 +66,8 @@ export default function OwnerRegistrationScreen() {
     new Animated.Value(0),
     new Animated.Value(0),
   ]);
+  const [step3Summary, setStep3Summary] = useState("");
+  const [buildingLayout, setBuildingLayout] = useState(null);
 
   const initialForm = {
     name: "",
@@ -77,11 +79,12 @@ export default function OwnerRegistrationScreen() {
     hostelType: "",
     hostelName: "",
     location: "",
-    wifi: false,
-    parking: false,
-    lift: false,
+    wifi: "",
+    parking: "",
+    lift: "",
     apartmentName: "",
     bhk: "",
+    rent: "",
     tenantType: "",
     commercialName: "",
     usage: "",
@@ -89,11 +92,11 @@ export default function OwnerRegistrationScreen() {
     ifsc: "",
     accountNo: "",
     flatArea: "",
+    bedrooms: "",
+    bathrooms: "",
     cost: "",
     carParking: "",
-    negotiable: false,
-    // facilities selected/custom by the user
-    facilities: [],
+    negotiable: "",
     documents: { property: null, identityProof: null, homePics: [] },
     floorsData: [{ rooms: [] }],
   };
@@ -108,17 +111,7 @@ export default function OwnerRegistrationScreen() {
 
   useEffect(() => {
     setSelectedFacilities([]);
-    setCustomFacilities([]);
   }, [form.stayType]);
-
-  // whenever the facility collections change, mirror them into the form object
-  useEffect(() => {
-    setForm((prev) => ({
-      ...prev,
-      facilities: Array.from(new Set([...selectedFacilities, ...customFacilities])),
-    }));
-  }, [selectedFacilities, customFacilities]);
-
 
   useEffect(() => {
     (async () => {
@@ -422,9 +415,9 @@ export default function OwnerRegistrationScreen() {
     }
 
     // Validate bank details (common for all)
-    if (validateBankName(form.bankName)) isValid = false;
-    if (validateIFSC(form.ifsc)) isValid = false;
-    if (validateAccountNo(form.accountNo)) isValid = false;
+    // if (validateBankName(form.bankName)) isValid = false;
+    // if (validateIFSC(form.ifsc)) isValid = false;
+    // if (validateAccountNo(form.accountNo)) isValid = false;
 
     // Validate documents
     if (validateDocuments()) isValid = false;
@@ -570,14 +563,14 @@ export default function OwnerRegistrationScreen() {
         if (usageError) newErrors.usage = usageError;
       }
 
-      // Validate bank details (common step)
+      // Validate bank details
       if (form.stayType) {
-        const bankNameError = validateBankName(form.bankName);
-        const ifscError = validateIFSC(form.ifsc);
-        const accountNoError = validateAccountNo(form.accountNo);
-        if (bankNameError) newErrors.bankName = bankNameError;
-        if (ifscError) newErrors.ifsc = ifscError;
-        if (accountNoError) newErrors.accountNo = accountNoError;
+        // const bankNameError = validateBankName(form.bankName);
+        // const ifscError = validateIFSC(form.ifsc);
+        // const accountNoError = validateAccountNo(form.accountNo);
+        // if (bankNameError) newErrors.bankName = bankNameError;
+        // if (ifscError) newErrors.ifsc = ifscError;
+        // if (accountNoError) newErrors.accountNo = accountNoError;
 
         // Validate documents
         if (!form.documents.property)
@@ -603,205 +596,158 @@ export default function OwnerRegistrationScreen() {
     }
     setStep(step + 1);
   };
-  
-  // when the user presses submit, POST the current form to the backend
-  // first obtain a CSRF token from the server, then send it in the header
-  // NOTE: if you're testing on a mobile emulator, use 10.0.2.2 instead of 127.0.0.1
-const SERVER_URL = "http://192.168.1.9:8000";
 
-const submit = async () => {
-  try {
-    // STEP 1 — get CSRF token
-    const tokenResp = await fetch(`${SERVER_URL}/api/csrf-token/`, {
-      method: "GET",
-      credentials: "include",   // ⭐ VERY IMPORTANT
-    });
+  const handleSubmit = async () => {
+    const hasFacility = (label) => selectedFacilities.includes(label);
 
-    let csrfToken = null;
-    try {
-      const ct = (tokenResp.headers && tokenResp.headers.get
-        ? tokenResp.headers.get("content-type")
-        : "") || "";
-      if (ct.includes("application/json")) {
-        const tokenJson = await tokenResp.json();
-        csrfToken = tokenJson.csrfToken;
-      } else {
-        const text = await tokenResp.text();
-        console.warn("Expected JSON from /api/csrf/, got:", text);
-        throw new Error("Non-JSON CSRF response");
-      }
-    } catch (e) {
-      console.log("Error obtaining CSRF token:", e);
-      throw e;
-    }
+    // Prepare the form data to match Django backend schema
+    const submitData = {
+      name: form.name,
+      email: form.email,
+      phone: form.phone,
+      password: form.password,
+      stayType: form.stayType,
 
-    // build payload with the names expected by DRF serializer
-    const payload = {
-      owner_name: form.name,
-      owner_email: form.email,
-      owner_phone: form.phone,
-      owner_password: form.password,
+      // Hostel fields
+      hostelName: form.stayType === "hostel" ? form.hostelName : null,
+      hostelType: form.stayType === "hostel" ? form.hostelType : null,
 
-      stay_type: form.stayType,
+      // Apartment fields
+      apartmentName: form.stayType === "apartment" ? form.apartmentName : null,
+      bhk: form.stayType === "apartment" ? form.bhk : null,
+      tenantType: form.stayType === "apartment" ? form.tenantType : null,
+
+      // Commercial fields
+      commercialName: form.stayType === "commercial" ? form.commercialName : null,
+      usage: form.stayType === "commercial" ? form.usage : null,
+
+      // Common fields
       location: form.location,
-      bank_name: form.bankName,
-      ifsc: form.ifsc,
-      account_no: form.accountNo,
 
-      // booleans need to be actual boolean values
-      wifi: !!form.wifi,
-      parking: !!form.parking,
-      lift: !!form.lift,
+      // Facilities (matching Django model boolean fields)
+      wifi: hasFacility("WiFi"),
+      parking: hasFacility("Parking"),
+      food: hasFacility("Food"),
+      lift: hasFacility("Lift"),
+      power_backup: hasFacility("Power Backup"),
+      security: hasFacility("Security"),
+      play_area: hasFacility("Play Area"),
+      mess: hasFacility("Mess"),
+      laundry: hasFacility("Laundry"),
+      water: hasFacility("Water"),
+      ac: hasFacility("AC"),
+      non_ac: hasFacility("Non AC"),
+
+      // Bank details
+      bankName: form.bankName,
+      ifsc: form.ifsc,
+      accountNo: form.accountNo,
+
+      // Step 3 layout summary for backend
+      floors_info: step3Summary || "",
     };
 
-    // add type-specific fields
-    if (form.stayType === 'hostel') {
-      payload.hostel_name = form.hostelName;
-      payload.hostel_type = form.hostelType;
-      payload.facilities = form.facilities || [];
-    } else if (form.stayType === 'apartment') {
-      payload.apartment_name = form.apartmentName;
-      payload.bhk = form.bhk;
-      payload.tenant_type = form.tenantType;
-      if (form.flat_count != null) payload.flat_count = form.flat_count;
-      if (form.flat_number != null) payload.flat_number = form.flat_number;
-    } else if (form.stayType === 'commercial') {
-      payload.property_name = form.commercialName;
-      if (form.usage) payload.usage = form.usage;
-      payload.area = form.flatArea ? parseFloat(form.flatArea) : null;
-    }
+    // Display details (including Step 3 summary) in alert for confirmation
+    const detailsText = `
+Name: ${submitData.name}
+Email: ${submitData.email}
+Phone: ${submitData.phone}
+Stay Type: ${submitData.stayType || "N/A"}
+Location: ${submitData.location || "N/A"}
+Tenant Type : ${submitData.tenantType || "N/A"}
+Selected Facilities: ${selectedFacilities.join(", ") || "None"}
+Step 3 Layout: ${step3Summary || "Not configured"}
+Bank: ${submitData.bankName || "Not provided"}
 
-    // floors and rooms structure is already similar
-    if (Array.isArray(form.floorsData)) {
-      if (form.stayType === 'commercial') {
-        // backend expects floors_data for commercial details
-        payload.floors_data = form.floorsData;
-      } else {
-        payload.floors = form.floorsData;
-      }
-    }
+Are you sure you want to submit?
+    `;
 
-    // determine if we need to send multipart/form-data by checking for any
-    // file attachment (identity proof, property document, or home pictures).
-    // previously we only looked at homePics which meant documents were never
-    // sent if the user had only provided the other two files.
-    const hasFiles = !!(
-      form.documents &&
-      (
-        form.documents.identityProof ||
-        form.documents.property ||
-        (Array.isArray(form.documents.homePics) && form.documents.homePics.length > 0)
-      )
-    );
+    const layoutJson = buildingLayout ? JSON.stringify(buildingLayout, null, 2) : "{}";
+    const detailsWithLayout = `${detailsText}\nBuilding Layout JSON:\n${layoutJson}`;
 
-    let resp;
-    if (hasFiles) {
-      const formData = new FormData();
+    Alert.alert("Confirm Registration Details", detailsWithLayout, [
+      {
+        text: "Cancel",
+        onPress: () => console.log("Cancelled"),
+        style: "cancel",
+      },
+      {
+        text: "Submit",
+        onPress: async () => {
+          try {
+            const formData = new FormData();
 
-      // append scalar and structured fields; stringify objects/arrays
-      for (const k of Object.keys(payload)) {
-        const v = payload[k];
-        if (v === null || v === undefined) continue;
-        if (typeof v === "object") {
-          formData.append(k, JSON.stringify(v));
-        } else {
-          formData.append(k, String(v));
-        }
-      }
+            // append scalar fields
+            Object.entries(submitData).forEach(([key, value]) => {
+              if (value !== null && value !== undefined && value !== "") {
+                formData.append(key, String(value));
+              }
+            });
+            const layoutStr = buildingLayout ? JSON.stringify(buildingLayout) : "{}";
+            formData.append("building_layout", layoutStr);
 
-      // append identity + property documents if present
-      if (form.documents.identityProof) {
-        const asset = form.documents.identityProof;
-        const uri = asset.uri || asset.fileUri || asset.uri;
-        const name = asset.name || 'identity_proof';
-        const type = asset.type || 'application/octet-stream';
-        formData.append('identity_proof', {
-          uri,
-          name,
-          type,
-        });
-      }
+            // append documents -> Django FileFields
+            if (form.documents?.identityProof) {
+              formData.append("owner_img_field", {
+                uri: form.documents.identityProof.uri,
+                name: form.documents.identityProof.name || "owner-photo",
+                type: form.documents.identityProof.mimeType || "image/jpeg",
+              });
+            }
 
-      if (form.documents.property) {
-        const asset = form.documents.property;
-        const uri = asset.uri || asset.fileUri || asset.uri;
-        const name = asset.name || 'property_document';
-        const type = asset.type || 'application/octet-stream';
-        // use a key that the backend normalizer will map
-        formData.append('property_document', {
-          uri,
-          name,
-          type,
-        });
-      }
+            if (form.documents?.property) {
+              formData.append("owner_ship_proof", {
+                uri: form.documents.property.uri,
+                name: form.documents.property.name || "ownership",
+                type: form.documents.property.mimeType || "application/octet-stream",
+              });
+            }
 
-      // append images — backend should use request.FILES.getlist('images')
-      for (let i = 0; i < (form.documents.homePics || []).length; i++) {
-        const asset = form.documents.homePics[i];
-        const uri = asset.uri || asset.fileUri || asset.uri;
-        const name = asset.name || `image_${i}.jpg`;
-        const type = asset.type || (name.endsWith('.png') ? 'image/png' : 'image/jpeg');
+            if (Array.isArray(form.documents?.homePics) && form.documents.homePics.length > 0) {
+              const firstPic = form.documents.homePics[0];
+              if (firstPic?.uri) {
+                formData.append("owner_property_photos", {
+                  uri: firstPic.uri,
+                  name: firstPic.name || "property-photo",
+                  type: firstPic.mimeType || "image/jpeg",
+                });
+              }
+            }
 
-        formData.append('images', {
-          uri,
-          name,
-          type,
-        });
-      }
+            const response = await fetch("http://192.168.1.9:8000/register/owner/", {
+              method: "POST",
+              body: formData,
+            });
 
-      resp = await fetch(`${SERVER_URL}/api/echo/`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'X-CSRFToken': csrfToken,
+            let result;
+            try {
+              result = await response.json();
+            } catch (_) {
+              result = null;
+            }
+
+            if (response.ok) {
+              Alert.alert("Success", "Registration successful!");
+              setScreen("welcome");
+            } else {
+              const errMsg =
+                result && typeof result === "object"
+                  ? Object.entries(result)
+                      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`)
+                      .join("\n") || JSON.stringify(result)
+                  : result?.message || `Registration failed (${response.status})`;
+              Alert.alert("Error", errMsg);
+            }
+          } catch (error) {
+            Alert.alert("Error", "Network error: " + error.message);
+          }
         },
-        body: formData,
-      });
-    } else {
-      // no files: send JSON
-      resp = await fetch(`${SERVER_URL}/api/echo/`, {
-        method: "POST",
-        credentials: "include", // ⭐ VERY IMPORTANT
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRFToken": csrfToken,
-        },
-        body: JSON.stringify(payload),
-      });
-    }
+      },
+    ]);
+  };
 
-    let data = null;
-    try {
-      const ct = (resp.headers && resp.headers.get
-        ? resp.headers.get("content-type")
-        : "") || "";
-      if (ct.includes("application/json")) {
-        data = await resp.json();
-      } else {
-        const text = await resp.text();
-        console.warn("Expected JSON from /api/echo/, got:", text);
-        data = { error: "Non-JSON response", text };
-      }
-      console.log(data);
-      // show success message and reset UI when backend confirms save
-      if (data && data.property_id) {
-        Alert.alert(
-          "Saved",
-          `${data.message || 'Saved successfully'} (id ${data.property_id})`
-        );
-        setForm(initialForm);
-        setStep(1);
-        setScreen("welcome");
-      }
-    } catch (e) {
-      console.log("Failed to parse response JSON:", e);
-    }
+  const submit = () => handleSubmit();
 
-  } catch (err) {
-    console.log(err);
-  }
-};
-  
   const logout = () => {
     setForm(initialForm);
     setStep(1);
@@ -1679,7 +1625,6 @@ const submit = async () => {
                           <Text style={styles.errorText}>{errors.bhk}</Text>
                         ) : null}
 
-
                         <Text style={styles.label}>Tenant Type</Text>
                         <Picker
                           selectedValue={form.tenantType}
@@ -2352,7 +2297,7 @@ const submit = async () => {
                 )}
 
                 {/* ---------- STEP 3 ---------- */}
-                {step === 3 && <Step3 form={form} setForm={setForm} />}
+                {step === 3 && <Step3 form={form} onSummaryChange={setStep3Summary} onLayoutChange={setBuildingLayout} />}
 
                 {/* ACTION BAR BELOW LAST FIELD */}
                 <View style={styles.actionBar}>
@@ -2400,16 +2345,11 @@ const submit = async () => {
 
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
 
-function Step3({ form, setForm }) {
+function Step3({ form, onSummaryChange, onLayoutChange }) {
   const stayType = form?.stayType || "";
   const [floorInput, setFloorInput] = useState("");
   const [roomInput, setRoomInput] = useState("");
   const [floors, setFloors] = useState([]);
-
-  // keep parent form in sync whenever our local floor structure changes
-  useEffect(() => {
-    setForm((prev) => ({ ...prev, floorsData: floors }));
-  }, [floors, setForm]);
   const [buildingOpen, setBuildingOpen] = useState(false);
   const [selectedFloor, setSelectedFloor] = useState(null);
   const [selectedRoom, setSelectedRoom] = useState(null);
@@ -2590,10 +2530,35 @@ function Step3({ form, setForm }) {
   const currentFloorRooms = selectedFloor !== null ? floors[selectedFloor]?.rooms.length : 0;
   const currentFloorBeds = selectedFloor !== null ? floors[selectedFloor]?.rooms.reduce((sum, r) => sum + r.beds, 0) : 0;
 
+  useEffect(() => {
+    const totalFloors = floors.length;
+    const totalRooms = floors.reduce((acc, f) => acc + f.rooms.length, 0);
+    const totalBeds = floors.reduce(
+      (acc, f) => acc + f.rooms.reduce((sum, r) => sum + (r.beds || 0), 0),
+      0
+    );
+    const summary =
+      totalFloors === 0
+        ? "No floors or rooms configured"
+        : `${totalFloors} floor(s), ${totalRooms} room(s), ${totalBeds} bed(s) total`;
+    if (onSummaryChange) onSummaryChange(summary);
+    if (onLayoutChange) {
+      const layoutObj = {
+        type: "hostel",
+        totals: { floors: totalFloors, rooms: totalRooms, beds: totalBeds },
+        floors: floors.map((f) => ({
+          floorNo: f.floorNo,
+          rooms: f.rooms.map((r) => ({ roomNo: r.roomNo, sharing: r.beds })),
+        })),
+      };
+      onLayoutChange(layoutObj);
+    }
+  }, [floors, onSummaryChange, onLayoutChange]);
+
   return stayType === "apartment" ? (
-    <ApartmentLayout setForm={setForm} />
+    <ApartmentLayout onSummaryChange={onSummaryChange} onLayoutChange={onLayoutChange} />
   ) : stayType === "commercial" ? (
-    <CommercialLayout setForm={setForm} />
+    <CommercialLayout onSummaryChange={onSummaryChange} onLayoutChange={onLayoutChange} />
   ) : (
     <View style={step3Styles.container}>
       <ScrollView contentContainerStyle={{ paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
@@ -2846,7 +2811,7 @@ function Step3({ form, setForm }) {
   );
 }
 
-function ApartmentLayout({ setForm }) {
+function ApartmentLayout({ onSummaryChange, onLayoutChange }) {
   const [floorInput, setFloorInput] = useState("");
   const [flatInput, setFlatInput] = useState("");
   const [bhkInput, setBhkInput] = useState("");
@@ -2882,6 +2847,27 @@ function ApartmentLayout({ setForm }) {
       flatSlideAnim.setValue(SCREEN_HEIGHT);
     }
   }, [flatsOpen, flatSlideAnim]);
+
+  useEffect(() => {
+    const totalFloors = floors.length;
+    const totalFlats = floors.reduce((acc, f) => acc + f.flats.length, 0);
+    const summary =
+      totalFloors === 0
+        ? "No floors or flats configured"
+        : `${totalFloors} floor(s), ${totalFlats} flat(s) total`;
+    if (onSummaryChange) onSummaryChange(summary);
+    if (onLayoutChange) {
+      const layoutObj = {
+        type: "apartment",
+        totals: { floors: totalFloors, flats: totalFlats },
+        floors: floors.map((f) => ({
+          floorNo: f.floorNo,
+          flats: f.flats.map((fl) => ({ flatNo: fl.flatNo, bhk: fl.bhk })),
+        })),
+      };
+      onLayoutChange(layoutObj);
+    }
+  }, [floors, onSummaryChange, onLayoutChange]);
 
   const generateFloors = () => {
     const num = parseInt(floorInput);
@@ -3026,24 +3012,6 @@ function ApartmentLayout({ setForm }) {
   };
 
   const totalFlatsCount = floors.reduce((acc, f) => acc + f.flats.length, 0);
-
-  // sync to parent form whenever local floors change
-  useEffect(() => {
-    const flatCount = totalFlatsCount;
-    setForm((prev) => ({
-      ...prev,
-      floorsData: floors,
-      flat_count: flatCount,
-    }));
-  }, [floors, totalFlatsCount, setForm]);
-
-  // when user picks a specific flat, store that number too
-  useEffect(() => {
-    if (selectedFloor !== null && selectedFlat !== null && floors[selectedFloor]) {
-      const num = floors[selectedFloor].floorNo * 100 + floors[selectedFloor].flats[selectedFlat].flatNo;
-      setForm((prev) => ({ ...prev, flat_number: num }));
-    }
-  }, [selectedFloor, selectedFlat, floors, setForm]);
 
   return (
     <View style={step3Styles.container}>
@@ -3293,7 +3261,7 @@ function ApartmentLayout({ setForm }) {
   );
 }
 
-function CommercialLayout({ setForm }) {
+function CommercialLayout({ onSummaryChange, onLayoutChange }) {
   const [floorInput, setFloorInput] = useState("");
   const [floors, setFloors] = useState([]);
   const [buildingOpen, setBuildingOpen] = useState(false);
@@ -3342,17 +3310,26 @@ function CommercialLayout({ setForm }) {
 
   const configuredCount = floors.filter((f) => typeof f.area === "number").length;
 
-  // sync to parent form any time floors or floor areas change
   useEffect(() => {
-    // update floorsData and also compute total area for payload
-    const totalArea = floors.reduce((acc, f) => acc + (typeof f.area === "number" ? f.area : 0), 0);
-    setForm((prev) => ({
-      ...prev,
-      floorsData: floors,
-      // store overall area in flatArea so payload builder can pick it up
-      flatArea: totalArea > 0 ? String(totalArea) : prev.flatArea,
-    }));
-  }, [floors, setForm]);
+    const totalFloors = floors.length;
+    const totalConfigured = floors.filter((f) => typeof f.area === "number").length;
+    const summary =
+      totalFloors === 0
+        ? "No floors configured"
+        : `${totalFloors} floor(s), ${totalConfigured} configured`;
+    if (onSummaryChange) onSummaryChange(summary);
+    if (onLayoutChange) {
+      const layoutObj = {
+        type: "commercial",
+        totals: { floors: totalFloors, configured: totalConfigured },
+        floors: floors.map((f) => ({
+          floorNo: f.floorNo,
+          squareYard: typeof f.area === "number" ? Number((f.area / 9).toFixed(2)) : null,//area_sqft: typeof f.area === "number" ? f.area : null
+        })),
+      };
+      onLayoutChange(layoutObj);
+    }
+  }, [floors, onSummaryChange, onLayoutChange]);
 
   const handleLongPress = (index) => {
     setSelectionMode(true);
